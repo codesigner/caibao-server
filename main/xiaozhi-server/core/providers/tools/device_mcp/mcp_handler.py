@@ -293,9 +293,18 @@ async def call_mcp_tool(
 
         if isinstance(raw_result, dict):
             if raw_result.get("isError") is True:
-                error_msg = raw_result.get(
-                    "error", "工具调用返回错误，但未提供具体错误信息"
-                )
+                error_msg = raw_result.get("error")
+                content = raw_result.get("content")
+                if not error_msg and isinstance(content, list):
+                    for item in content:
+                        if not isinstance(item, dict) or item.get("type") != "text":
+                            continue
+                        text = item.get("text")
+                        if isinstance(text, str) and text:
+                            error_msg = text
+                            break
+                if not error_msg:
+                    error_msg = "工具调用返回错误，但未提供具体错误信息"
                 raise RuntimeError(f"工具调用错误: {error_msg}")
 
             content = raw_result.get("content")

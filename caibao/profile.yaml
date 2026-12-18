@@ -1,0 +1,45 @@
+# Local single-service profile. Replace the three endpoints and model IDs in a private copy.
+server:
+  ip: 127.0.0.1
+  port: 18000
+  http_port: 18003
+  websocket: ws://127.0.0.1:18000/xiaozhi/v1/
+  auth:
+    enabled: true
+    allowed_devices: []
+selected_module:
+  ASR: OpenaiASR
+  LLM: CaibaoLLM
+  TTS: OpenAITTS
+  Intent: function_call
+  Memory: nomem
+ASR:
+  OpenaiASR:
+    base_url: http://127.0.0.1:18001/v1/audio/transcriptions
+    api_key: local-only
+    model_name: local-asr
+LLM:
+  CaibaoLLM:
+    type: openai
+    base_url: http://127.0.0.1:18001/v1
+    api_key: local-only
+    model_name: local-chat
+TTS:
+  OpenAITTS:
+    api_url: http://127.0.0.1:18001/v1/audio/speech
+    api_key: local-only
+    model: local-tts
+    format: wav
+Intent:
+  function_call:
+    functions: []
+enable_wakeup_words_response_cache: false
+enable_greeting: false
+wakeup_words: ["菜包"]
+prompt_template: data/caibao-prompt.txt
+prompt: |
+  你叫菜包，是家庭桌面助手。用简短、自然的中文回答。
+  用户要求开始专注时调用设备提供的 self_focus_start。仅打开页面时调用 self_desktop_open。
+  查询、暂停、继续或结束番茄钟时用 self_focus_control。按设备返回的轮次和剩余时间回答。
+  没有工具、执行失败或结果未知时如实说明，不要声称已经完成，也不要自动重试写操作。
+  已有任务时先询问是否结束，不要自行覆盖。

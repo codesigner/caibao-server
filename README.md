@@ -1,3 +1,9 @@
+# 菜包 Caibao Server
+
+[菜包快速开始与联调说明](caibao/README.md) · [设备固件](https://github.com/codesigner/caibao) · [配置样例](caibao/profile.yaml)
+
+以下为上游项目说明。
+
 [![Banners](docs/images/banner1.png)](https://github.com/xinnan-tech/xiaozhi-esp32-server)
 
 <h1 align="center">小智后端服务xiaozhi-esp32-server</h1>
