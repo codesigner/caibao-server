@@ -1,0 +1,22 @@
+ASR:
+  CaibaoASR:
+    type: caibao_gemini
+    model_name: gemini-3.6-flash
+    output_dir: tmp/
+LLM:
+  CaibaoLLM:
+    type: caibao_gemini
+    model_name: gemini-3.6-flash
+    timeout: 30
+TTS:
+  CaibaoTTS:
+    type: caibao_gemini
+    model_name: gemini-3.8-flash-tts
+    voice: Kore
+    output_dir: tmp/
+selected_module:
+  ASR: CaibaoASR
+  LLM: CaibaoLLM
+  TTS: CaibaoTTS
+  Intent: function_call
+  Memory: nomem

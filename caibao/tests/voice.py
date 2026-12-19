@@ -1,6 +1,7 @@
 """Actual app.py with loopback ASR, streaming model and TTS fixtures."""
 
 import asyncio
+import base64
 import io
 import json
 import math
@@ -44,6 +45,8 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         app.router.add_post("/v1/audio/transcriptions", self.asr)
         app.router.add_post("/v1/chat/completions", self.chat)
         app.router.add_post("/v1/audio/speech", self.tts)
+        app.router.add_post("/v1beta/models/{model}:generateContent", self.gemini_audio)
+        app.router.add_post("/v1beta/openai/chat/completions", self.chat)
         runner = web.AppRunner(app)
         await runner.setup()
         self.addAsyncCleanup(runner.cleanup)
@@ -59,12 +62,21 @@ class Voice(unittest.IsolatedAsyncioTestCase):
             profile["server"].update(
                 port=ws_port, http_port=ota_port, websocket=f"ws://{HOST}:{ws_port}/xiaozhi/v1/"
             )
-            api = f"http://{HOST}:{runner.addresses[0][1]}/v1"
-            profile["ASR"]["OpenaiASR"]["base_url"] = api + "/audio/transcriptions"
-            profile["LLM"]["CaibaoLLM"]["base_url"] = api
-            profile["TTS"]["OpenAITTS"]["api_url"] = api + "/audio/speech"
+            endpoint = f"http://{HOST}:{runner.addresses[0][1]}"
+            self.gemini = profile["LLM"]["CaibaoLLM"]["type"] == "caibao_gemini"
+            command = ["app.py"]
+            if self.gemini:
+                command = [
+                    "-c",
+                    "import runpy, sys; from gemini import api; api.ROOT=sys.argv[1]; runpy.run_path('app.py', run_name='__main__')",
+                    endpoint + "/v1beta",
+                ]
+            else:
+                profile["ASR"]["OpenaiASR"]["base_url"] = endpoint + "/v1/audio/transcriptions"
+                profile["LLM"]["CaibaoLLM"]["base_url"] = endpoint + "/v1"
+                profile["TTS"]["OpenAITTS"]["api_url"] = endpoint + "/v1/audio/speech"
             config.write_text(yaml.safe_dump(profile))
-        server = await asyncio.create_subprocess_exec(sys.executable, "-Bu", "app.py")
+        server = await asyncio.create_subprocess_exec(sys.executable, "-Bu", *command)
         try:
             async with asyncio.timeout(30):
                 await self.converse(server, ota_port, ws_port)
@@ -85,9 +97,42 @@ class Voice(unittest.IsolatedAsyncioTestCase):
         self.calls.append("asr")
         return web.json_response({"text": QUESTION})
 
+    async def gemini_audio(self, request):
+        self.assertEqual(request.headers["x-goog-api-key"], "local-test-only")
+        body = await request.json()
+        part = body["contents"][0]["parts"][0]
+        if "inlineData" in part:
+            self.assertEqual(request.match_info["model"], "gemini-3.6-flash")
+            self.assertEqual(part["inlineData"]["mimeType"], "audio/wav")
+            audio = base64.b64decode(part["inlineData"]["data"])
+            self.assertEqual(audio[:4], b"RIFF")
+            self.assertGreater(len(audio), 1000)
+            self.calls.append("asr")
+            parts = [{"thought": True, "text": "not speech"}, {"text": QUESTION}]
+        else:
+            self.assertEqual(request.match_info["model"], "gemini-3.8-flash-tts")
+            options = body["generationConfig"]
+            self.assertEqual(options["responseModalities"], ["AUDIO"])
+            self.assertEqual(
+                options["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"], "Kore"
+            )
+            self.speech = getattr(self, "speech", "") + part["text"]
+            self.calls.append("tts")
+            parts = [
+                {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav()).decode()}}
+            ]
+        return web.json_response(
+            {"candidates": [{"content": {"parts": parts}, "finishReason": "STOP"}]}
+        )
+
     async def chat(self, request):
         body = await request.json()
         messages = body["messages"]
+        signature = {"google": {"thought_signature": "test-signature"}}
+        if self.gemini:
+            self.assertEqual(request.headers["Authorization"], "Bearer local-test-only")
+            self.assertEqual(body["model"], "gemini-3.6-flash")
+            self.assertNotIn("not speech", messages[-1]["content"])
         if "chat" not in self.calls:
             self.assertIn(QUESTION, messages[-1]["content"])
             self.assertIn("菜包", messages[0]["content"])
@@ -99,7 +144,14 @@ class Voice(unittest.IsolatedAsyncioTestCase):
                     {"index": 0, "id": "focus1", "type": "function", "function": function}
                 ]
             }
+            if self.gemini:
+                delta["tool_calls"][0]["extra_content"] = signature
         else:
+            if self.gemini:
+                call = next(
+                    c for m in messages for c in m.get("tool_calls", []) if c["id"] == "focus1"
+                )
+                self.assertEqual(call.get("extra_content"), signature)
             self.assertTrue(
                 any(m.get("role") == "tool" and "25:00" in m["content"] for m in messages)
             )

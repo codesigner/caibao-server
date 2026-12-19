@@ -1684,6 +1684,8 @@ class ConnectionHandler:
                     },
                     "type": "function",
                     "index": idx,
+                    **({"extra_content": tool_call_data["extra_content"]}
+                       if "extra_content" in tool_call_data else {}),
                 }
                 for idx, (_, tool_call_data) in enumerate(record_tools)
             ]
@@ -1727,6 +1729,8 @@ class ConnectionHandler:
                     },
                     "type": "function",
                     "index": idx,
+                    **({"extra_content": tool_call_data["extra_content"]}
+                       if "extra_content" in tool_call_data else {}),
                 }
                 for idx, (_, tool_call_data) in enumerate(need_llm_tools)
             ]
@@ -2087,7 +2091,7 @@ class ConnectionHandler:
         for tool_call in tools_call:
             tool_index = getattr(tool_call, "index", None)
             if tool_index is None:
-                if tool_call.function.name:
+                if tool_call.function and tool_call.function.name:
                     # 有 function_name，说明是新的工具调用
                     tool_index = len(tool_calls_list)
                 else:
@@ -2100,6 +2104,12 @@ class ConnectionHandler:
             # 更新工具调用信息
             if tool_call.id:
                 tool_calls_list[tool_index]["id"] = tool_call.id
+            # Gemini requires the original thought signature on the follow-up request.
+            extra = getattr(tool_call, "extra_content", None)
+            if isinstance(extra, dict) and extra:
+                tool_calls_list[tool_index]["extra_content"] = extra
+            if not tool_call.function:
+                continue
             if tool_call.function.name:
                 tool_calls_list[tool_index]["name"] = tool_call.function.name
             if tool_call.function.arguments:
